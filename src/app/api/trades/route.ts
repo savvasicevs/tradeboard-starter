@@ -1,29 +1,28 @@
-// Your testnet fills as a trade journal: spot buys open lots, sells close them first in,
-// first out. A closed lot is a Win or a Loss on its own P&L; a lot still held is Open.
-import { signed } from "@/lib/testnet";
-import { SYMBOLS } from "@/lib/binance";
-
-type T = { id: number; symbol: string; price: string; qty: string; quoteQty: string; time: number; isBuyer: boolean };
+// Your paper fills as a trade journal: buys open lots, sells close them first in, first out.
+// A closed lot is a Win or a Loss on its own P&L; a lot still held is Open.
+import { paper, type Fill } from "@/lib/alpaca";
+import { SYMBOLS } from "@/lib/market";
 
 export async function GET() {
   try {
-    const fills = (await Promise.all(SYMBOLS.map((symbol) => signed<T[]>("/myTrades", { symbol, limit: 100 })))).flat().sort((a, b) => a.time - b.time);
+    const fills = (await paper<Fill[]>("/account/activities/FILL?direction=asc&page_size=100", 4_000, "fills"))
+      .filter((f) => SYMBOLS.includes(f.symbol))
+      .map((f) => ({ id: f.id, asset: f.symbol, buy: f.side === "buy", qty: +f.qty, price: +f.price, time: Date.parse(f.transaction_time) }));
     const rows: Record<string, unknown>[] = [];
-    const open = new Map<string, { id: number; qty: number; price: number; time: number }[]>();
+    const open = new Map<string, { id: string; qty: number; price: number; time: number }[]>();
     for (const f of fills) {
-      const asset = f.symbol.replace(/USDT$/, "");
-      const lots = open.get(asset) ?? [];
-      if (f.isBuyer) { lots.push({ id: f.id, qty: +f.qty, price: +f.price, time: f.time }); open.set(asset, lots); continue; }
-      let left = +f.qty;
-      while (left > 1e-12 && lots.length) {
+      const lots = open.get(f.asset) ?? [];
+      if (f.buy) { lots.push({ id: f.id, qty: f.qty, price: f.price, time: f.time }); open.set(f.asset, lots); continue; }
+      let left = f.qty;
+      while (left > 1e-9 && lots.length) {
         const lot = lots[0], q = Math.min(lot.qty, left);
-        const pnl = (+f.price - lot.price) * q;
-        rows.push({ id: `${lot.id}-${f.id}`, at: new Date(lot.time).toISOString(), asset, side: "Long", qty: q, notional: q * lot.price, entry: lot.price, exit: +f.price, pnl, slippage: 0, holdMin: Math.round((f.time - lot.time) / 60000), status: pnl >= 0 ? "Win" : "Loss" });
+        const pnl = (f.price - lot.price) * q;
+        rows.push({ id: `${lot.id}-${f.id}`, at: new Date(lot.time).toISOString(), asset: f.asset, side: "Long", qty: q, notional: q * lot.price, entry: lot.price, exit: f.price, pnl, slippage: 0, holdMin: Math.round((f.time - lot.time) / 60000), status: pnl >= 0 ? "Win" : "Loss" });
         lot.qty -= q; left -= q;
-        if (lot.qty <= 1e-12) lots.shift();
+        if (lot.qty <= 1e-9) lots.shift();
       }
     }
-    for (const [asset, lots] of open) for (const lot of lots) rows.push({ id: String(lot.id), at: new Date(lot.time).toISOString(), asset, side: "Long", qty: lot.qty, notional: lot.qty * lot.price, entry: lot.price, exit: null, pnl: null, slippage: 0, holdMin: null, status: "Open" });
+    for (const [asset, lots] of open) for (const lot of lots) rows.push({ id: lot.id, at: new Date(lot.time).toISOString(), asset, side: "Long", qty: lot.qty, notional: lot.qty * lot.price, entry: lot.price, exit: null, pnl: null, slippage: 0, holdMin: null, status: "Open" });
     rows.sort((a, b) => String(b.at).localeCompare(String(a.at)));
     return Response.json({ rows });
   } catch (e) {

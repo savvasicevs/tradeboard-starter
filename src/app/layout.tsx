@@ -7,7 +7,7 @@ const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"]
 
 export const metadata: Metadata = {
   title: "Trading dashboard",
-  description: "Live Binance market data, EMA crossover signals and a Binance Spot Testnet account",
+  description: "US stock market data, EMA crossover signals and an Alpaca paper trading account",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

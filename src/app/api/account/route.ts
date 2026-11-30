@@ -1,28 +1,21 @@
-// The Binance Spot Testnet account, signed on the server so the keys never reach the
-// browser, each asset valued at the live market price (the testnet's own prices drift).
-import { signed, market, STABLE } from "@/lib/testnet";
+// The Alpaca paper account, read on the server so the keys never reach the browser: cash,
+// then each position at its live price. `dayChange` is Alpaca's own: equity now minus
+// equity at the last close.
+import { paper, type Account, type Position } from "@/lib/alpaca";
 
 export async function GET() {
   try {
-    const account = await signed<{ balances: { asset: string; free: string; locked: string }[] }>("/account", { omitZeroBalances: "true" });
-    const [prices, day] = await Promise.all([
-      market<{ symbol: string; price: string }[]>("/ticker/price"),
-      market<{ symbol: string; openPrice: string; lastPrice: string }[]>("/ticker/24hr?type=MINI"),
-    ]);
-    const price = new Map(prices.map((p) => [p.symbol, +p.price]));
-    // 24h change from the day's open and last price (the MINI feed carries no percent)
-    const change = new Map(day.map((p) => [p.symbol, +p.openPrice ? ((+p.lastPrice - +p.openPrice) / +p.openPrice) * 100 : 0]));
-    const balances = account.balances
-      .map((b) => {
-        const qty = +b.free + +b.locked;
-        const p = STABLE.has(b.asset) ? 1 : price.get(`${b.asset}USDT`) ?? 0;
-        return { asset: b.asset, free: +b.free, locked: +b.locked, usd: qty * p, price: p, change24h: STABLE.has(b.asset) ? 0 : change.get(`${b.asset}USDT`) ?? 0 };
-      })
+    const [account, positions] = await Promise.all([paper<Account>("/account", 2_500, "account"), paper<Position[]>("/positions", 2_500, "positions")]);
+    const cash = +account.cash;
+    const balances = [
+      { asset: "USD", free: cash, locked: 0, usd: cash, price: 1, change24h: 0 },
+      ...positions.map((p) => ({ asset: p.symbol, free: +p.qty, locked: 0, usd: +p.market_value, price: +p.current_price, change24h: +p.change_today * 100 })),
+    ]
       .filter((b) => b.usd >= 1)
       .sort((a, b) => b.usd - a.usd);
-    return Response.json({ balances });
+    return Response.json({ balances, equity: +account.equity, dayChange: +account.equity - +account.last_equity });
   } catch (e) {
     const msg = (e as Error).message;
-    return Response.json({ error: /keys/.test(msg) ? "Add your Binance Spot Testnet keys to .env.local to see balances." : msg }, { status: /keys/.test(msg) ? 400 : 502 });
+    return Response.json({ error: /keys/.test(msg) ? "Add your free Alpaca paper keys to .env.local to see the account." : msg }, { status: /keys/.test(msg) ? 400 : 502 });
   }
 }

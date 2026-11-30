@@ -1,7 +1,7 @@
 // The demo's indicator: a 9/21 EMA crossover on closing prices. The fast average
 // crossing above the slow one is a BUY, crossing below is a SELL. Simple on
 // purpose, so every signal on screen can be traced back to two numbers.
-import type { Candle } from "./binance";
+import type { Candle } from "./market";
 
 export type Signal = { time: number; side: "BUY" | "SELL"; price: number };
 
