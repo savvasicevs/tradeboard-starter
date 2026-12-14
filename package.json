@@ -6,7 +6,11 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "prepare": "git config core.hooksPath .githooks || true",
+    "check:author": "node scripts/check-commit-author.mjs",
+    "predeploy": "node scripts/check-commit-author.mjs",
+    "deploy": "vercel --prod --scope ssych"
   },
   "dependencies": {
     "@base-ui/react": "^1.8.0",
